@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-memory"
+version = "1.0.0"
+description = "A lightweight, local, SQLite-backed persistent memory engine for AI agents."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [
+    { name = "Ansel Robateau" }
+]
+requires-python = ">=3.9"
+dependencies = [
+    "requests>=2.28.0",
+]
+
+[project.optional-dependencies]
+pubsub = [
+    "google-cloud-pubsub>=2.18.0",
+]
+dev = [
+    "pytest>=7.0.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
