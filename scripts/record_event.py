@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional, Union
 
 from db_init import CONFIG_PATH_ENV_VAR, DEFAULT_CONFIG_PATH, get_connection, initialize_database
 from remote_api import drop_unset, post_json, resolve_api_url
-from schemas import load_schemas, parse_json_array_of_strings, parse_json_object
+from schemas import load_schemas, parse_json_array_of_strings, parse_json_object, validate_timestamp
 
 
 def validate_value_type(value: Any, expected_type: str, field_name: str) -> None:
@@ -109,6 +109,12 @@ def record_event(
 ) -> int:
     if not isinstance(event_type, str) or not event_type.strip():
         raise ValueError("type must be a non-empty string.")
+    if not isinstance(tags, list) or any(not isinstance(tag, str) or not tag.strip() for tag in tags):
+        raise ValueError("tags must only contain non-empty strings.")
+    if not isinstance(payload, dict):
+        raise ValueError("payload must be a JSON object.")
+    if timestamp is not None:
+        validate_timestamp(timestamp, "timestamp")
 
     validate_standard_payload(event_type, payload)
 

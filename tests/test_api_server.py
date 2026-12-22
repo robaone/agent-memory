@@ -235,6 +235,66 @@ class ApiServerTests(unittest.TestCase):
         )
         self.assertEqual(res.status_code, 422)
 
+    def test_api_version_matches_package_version(self):
+        self.assertEqual(api_server.app.version, "1.1.0")
+
+    def test_record_rejects_empty_tags(self):
+        res = self.client.post(
+            "/record",
+            json={
+                "type": "context_note",
+                "tags": [""],
+                "payload": {"content": "hello"},
+            },
+        )
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("tags", res.json()["detail"])
+
+    def test_query_rejects_excessive_limit(self):
+        res = self.client.post("/query", json={"limit": 10000})
+        self.assertEqual(res.status_code, 422)
+
+    def test_sql_rejects_excessive_limit(self):
+        res = self.client.post("/sql", json={"sql": "SELECT 1", "limit": 10000})
+        self.assertEqual(res.status_code, 422)
+
+    def test_sql_rejects_oversized_sql(self):
+        huge_sql = "SELECT " + "1+" * 6000 + "1"
+        res = self.client.post("/sql", json={"sql": huge_sql})
+        self.assertEqual(res.status_code, 422)
+
+    def test_record_rejects_oversized_payload(self):
+        res = self.client.post(
+            "/record",
+            json={
+                "type": "context_note",
+                "tags": ["big"],
+                "payload": {"content": "x" * 70000},
+            },
+        )
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("payload", res.json()["detail"])
+
+    def test_500_does_not_leak_internal_error_details(self):
+        from unittest import mock
+
+        with mock.patch.object(
+            api_server,
+            "record_event",
+            side_effect=RuntimeError("/Users/secret/private/assistant_memory.db disk error"),
+        ):
+            res = self.client.post(
+                "/record",
+                json={
+                    "type": "context_note",
+                    "tags": ["test"],
+                    "payload": {"content": "hello"},
+                },
+            )
+        self.assertEqual(res.status_code, 500)
+        self.assertNotIn("/Users/secret", res.json()["detail"])
+        self.assertEqual(res.json()["detail"], "record failed")
+
 
 if __name__ == "__main__":
     unittest.main()

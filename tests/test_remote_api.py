@@ -1,6 +1,7 @@
 import json
 import os
 import pathlib
+import socket
 import subprocess
 import sys
 import tempfile
@@ -81,6 +82,22 @@ class ResolveApiUrlTests(RemoteApiTestCase):
         with mock.patch.dict(os.environ, {remote_api.API_URL_ENV_VAR: ""}):
             self.assertIsNone(remote_api.resolve_api_url(self.config_path))
 
+    def test_rejects_non_string_api_url_in_config(self):
+        self.write_config({"api_url": 123})
+        with mock.patch.dict(os.environ, {remote_api.API_URL_ENV_VAR: ""}):
+            with self.assertRaisesRegex(ValueError, "api_url"):
+                remote_api.resolve_api_url(self.config_path)
+
+    def test_rejects_non_http_api_url_scheme(self):
+        self.write_config({"api_url": "ftp://from-config.example"})
+        with mock.patch.dict(os.environ, {remote_api.API_URL_ENV_VAR: ""}):
+            with self.assertRaisesRegex(ValueError, "http:// or https://"):
+                remote_api.resolve_api_url(self.config_path)
+
+        with mock.patch.dict(os.environ, {remote_api.API_URL_ENV_VAR: "file:///tmp/memory"}):
+            with self.assertRaisesRegex(ValueError, "http:// or https://"):
+                remote_api.resolve_api_url(self.config_path)
+
 
 class PostJsonTests(RemoteApiTestCase):
     def test_returns_decoded_response(self):
@@ -109,6 +126,28 @@ class PostJsonTests(RemoteApiTestCase):
         proxy_env = {"HTTP_PROXY": unreachable_proxy, "http_proxy": unreachable_proxy, "NO_PROXY": "", "no_proxy": ""}
         with mock.patch.dict(os.environ, proxy_env):
             self.assertEqual(remote_api.post_json(self.api_url, "/query", {}), {"count": 0, "events": []})
+
+    def test_post_json_rejects_non_http_scheme(self):
+        with self.assertRaisesRegex(ValueError, "http:// or https://"):
+            remote_api.post_json("file:///etc/passwd", "/query", {})
+
+    def test_post_json_socket_timeout_raises_remote_api_error(self):
+        fake_opener = mock.MagicMock()
+        fake_opener.open.side_effect = socket.timeout("timed out")
+        with mock.patch.object(remote_api, "_direct_opener", return_value=fake_opener):
+            with self.assertRaisesRegex(remote_api.RemoteApiError, "Could not reach"):
+                remote_api.post_json(self.api_url, "/query", {})
+
+    def test_post_json_non_json_200_raises_remote_api_error(self):
+        fake_response = mock.MagicMock()
+        fake_response.read.return_value = b"<html>Bad Gateway</html>"
+        fake_response.__enter__.return_value = fake_response
+        fake_response.__exit__.return_value = False
+        fake_opener = mock.MagicMock()
+        fake_opener.open.return_value = fake_response
+        with mock.patch.object(remote_api, "_direct_opener", return_value=fake_opener):
+            with self.assertRaisesRegex(remote_api.RemoteApiError, "Could not reach"):
+                remote_api.post_json(self.api_url, "/query", {})
 
 
 class CliRoutingTests(RemoteApiTestCase):

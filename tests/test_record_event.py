@@ -99,6 +99,26 @@ class RecordEventTests(unittest.TestCase):
                 config_path=self.config_path,
             )
 
+    def test_record_event_rejects_invalid_timestamp(self):
+        with self.assertRaisesRegex(ValueError, "timestamp must be in"):
+            record_event.record_event(
+                event_type="context_note",
+                tags=["note"],
+                payload={"content": "hello"},
+                timestamp="2026-09-28T09:15:00Z",
+                config_path=self.config_path,
+            )
+
+    def test_record_event_rejects_empty_or_whitespace_tags(self):
+        for bad_tags in ([""], ["valid", "   "]):
+            with self.assertRaisesRegex(ValueError, "tags"):
+                record_event.record_event(
+                    event_type="context_note",
+                    tags=bad_tags,
+                    payload={"content": "hello"},
+                    config_path=self.config_path,
+                )
+
     def test_record_unprocessed_event_writes_to_dlq(self):
         dlq_id = record_event.record_unprocessed_event(
             payload="malformed raw text",

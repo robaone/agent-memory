@@ -21,6 +21,8 @@ Endpoints:
     POST /sql      -- ad-hoc read-only SQL (wraps query_database.py)
 """
 
+import json
+import logging
 import os
 import sys
 from pathlib import Path
@@ -34,41 +36,47 @@ from pydantic import BaseModel, Field
 import uvicorn
 
 from record_event import record_event
-from query_events import query_events, validate_timestamp
+from query_events import query_events
 from query_database import query_database
+
+logger = logging.getLogger("agent_memory.api")
 
 HOST = os.getenv("AGENT_MEMORY_HOST", "127.0.0.1")
 PORT = int(os.getenv("AGENT_MEMORY_PORT", "8741"))
+MAX_QUERY_LIMIT = 1000
+MAX_SQL_LENGTH = 10000
+MAX_PAYLOAD_BYTES = 65536
+MAX_TAGS_COUNT = 100
 
 app = FastAPI(
     title="Agent Memory API",
     description="HTTP wrapper for local assistant_memory.db",
-    version="1.0.0",
+    version="1.1.0",
 )
 
 
 class RecordRequest(BaseModel):
-    type: str = Field(..., description="Event category, e.g. expense, journal, health")
+    type: str = Field(..., min_length=1, max_length=128, description="Event category, e.g. expense, journal, health")
     tags: List[str] = Field(default_factory=list)
     payload: Dict[str, Any] = Field(default_factory=dict)
-    source_id: Optional[str] = None
-    fingerprint: Optional[str] = None
+    source_id: Optional[str] = Field(default=None, max_length=512)
+    fingerprint: Optional[str] = Field(default=None, max_length=256)
     timestamp: Optional[str] = None  # YYYY-MM-DD or YYYY-MM-DD HH:MM:SS
 
 
 class QueryRequest(BaseModel):
-    type: Optional[str] = None
+    type: Optional[str] = Field(default=None, max_length=128)
     tags: Optional[List[str]] = None
     payload_contains: Optional[Dict[str, Any]] = None
     since: Optional[str] = None  # YYYY-MM-DD or YYYY-MM-DD HH:MM:SS
     until: Optional[str] = None
-    limit: int = Field(default=100, ge=1)
+    limit: int = Field(default=100, ge=1, le=MAX_QUERY_LIMIT)
 
 
 class SqlRequest(BaseModel):
-    sql: str = Field(..., description="Single SELECT (or WITH ... SELECT) statement")
+    sql: str = Field(..., min_length=1, max_length=MAX_SQL_LENGTH, description="Single SELECT (or WITH ... SELECT) statement")
     params: Optional[List[Any]] = None
-    limit: int = Field(default=100, ge=1)
+    limit: int = Field(default=100, ge=1, le=MAX_QUERY_LIMIT)
 
 
 @app.get("/health")
@@ -79,8 +87,10 @@ def health():
 @app.post("/record")
 def api_record(req: RecordRequest):
     try:
-        if req.timestamp is not None:
-            validate_timestamp(req.timestamp, "timestamp")
+        if len(req.tags) > MAX_TAGS_COUNT:
+            raise ValueError(f"tags must contain at most {MAX_TAGS_COUNT} entries.")
+        if len(json.dumps(req.payload).encode("utf-8")) > MAX_PAYLOAD_BYTES:
+            raise ValueError(f"payload exceeds maximum size of {MAX_PAYLOAD_BYTES} bytes.")
         event_id = record_event(
             event_type=req.type,
             tags=req.tags,
@@ -92,13 +102,16 @@ def api_record(req: RecordRequest):
         return {"ok": True, "id": event_id}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"record failed: {e}")
+    except Exception:
+        logger.exception("Unhandled error in /record")
+        raise HTTPException(status_code=500, detail="record failed")
 
 
 @app.post("/query")
 def api_query(req: QueryRequest):
     try:
+        if req.tags is not None and len(req.tags) > MAX_TAGS_COUNT:
+            raise ValueError(f"tags must contain at most {MAX_TAGS_COUNT} entries.")
         result = query_events(
             event_type=req.type,
             tags=req.tags,
@@ -110,8 +123,9 @@ def api_query(req: QueryRequest):
         return result
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"query failed: {e}")
+    except Exception:
+        logger.exception("Unhandled error in /query")
+        raise HTTPException(status_code=500, detail="query failed")
 
 
 @app.post("/sql")
@@ -125,8 +139,9 @@ def api_sql(req: SqlRequest):
         return result
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"sql failed: {e}")
+    except Exception:
+        logger.exception("Unhandled error in /sql")
+        raise HTTPException(status_code=500, detail="sql failed")
 
 
 if __name__ == "__main__":

@@ -288,6 +288,35 @@ class DatabaseInitTests(unittest.TestCase):
         self.assertEqual(len(tables), 1)
         self.assertEqual(len(views), 1)
 
+    def test_default_config_respects_home_env_without_patching_constant(self):
+        fake_home = self.temp_dir / "env_home"
+        fake_home.mkdir()
+        with mock.patch.dict(os.environ, {"HOME": str(fake_home), db_init.CONFIG_PATH_ENV_VAR: ""}):
+            config, resolved_path = db_init.load_config()
+
+        self.assertEqual(resolved_path, (fake_home / ".db" / "memory.json").resolve())
+        self.assertEqual(Path(config["db_path"]), fake_home / ".db" / "assistant_memory.db")
+
+    def test_get_connection_read_only_auto_initializes_zero_byte_db(self):
+        empty_db = self.temp_dir / "empty.db"
+        empty_db.touch()
+        empty_config = self.temp_dir / "empty.json"
+        empty_config.write_text(json.dumps({"db_path": str(empty_db)}), encoding="utf-8")
+
+        with db_init.get_connection(read_only=True, config_path=empty_config) as conn:
+            tables = conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='event_log'"
+            ).fetchall()
+
+        self.assertEqual(len(tables), 1)
+
+    def test_remote_only_config_gives_clear_error_for_local_db_commands(self):
+        remote_config = self.temp_dir / "remote.json"
+        remote_config.write_text(json.dumps({"api_url": "https://memory.example.ts.net"}), encoding="utf-8")
+
+        with self.assertRaisesRegex(ValueError, "remote mode.*api_url.*db_path"):
+            db_init.load_config(config_path=remote_config)
+
 
 if __name__ == "__main__":
     unittest.main()

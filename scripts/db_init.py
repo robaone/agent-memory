@@ -5,7 +5,7 @@ import sqlite3
 from pathlib import Path
 from typing import Optional, Tuple, Union
 
-DEFAULT_CONFIG_PATH = Path("~/.db/memory.json").expanduser()
+DEFAULT_CONFIG_PATH = Path("~/.db/memory.json")
 CONFIG_PATH_ENV_VAR = "MEMORY_DB_CONFIG_PATH"
 JOURNAL_MODE_ALLOWED = {"DELETE", "TRUNCATE", "PERSIST", "MEMORY", "WAL", "OFF"}
 SYNCHRONOUS_ALLOWED = {"OFF", "NORMAL", "FULL", "EXTRA", "0", "1", "2", "3"}
@@ -54,6 +54,11 @@ def load_config(config_path: Optional[Union[str, Path]] = None) -> Tuple[dict, P
         raise ValueError(f"Config in {resolved_config_path} must be a JSON object.")
 
     if "db_path" not in config:
+        if "api_url" in config:
+            raise ValueError(
+                f"Config in {resolved_config_path} is configured for remote mode ('api_url') "
+                "and does not include 'db_path'. Local database commands require 'db_path'."
+            )
         raise ValueError(f"Config in {resolved_config_path} must include 'db_path'.")
 
     if not isinstance(config["db_path"], str) or not config["db_path"].strip():
@@ -101,7 +106,7 @@ def get_connection(
 ) -> sqlite3.Connection:
     config, resolved_config_path = load_config(config_path)
     db_path = resolve_db_path(config, resolved_config_path)
-    if read_only and not db_path.exists():
+    if read_only and (not db_path.exists() or db_path.stat().st_size == 0):
         initialize_database(config_path=config_path, quiet=True)
     uri = f"file:{db_path.absolute()}?mode=ro" if read_only else f"file:{db_path.absolute()}"
     conn = sqlite3.connect(uri, uri=True)

@@ -104,12 +104,20 @@ No config file, no `pip install`, and no manual database initialization step are
 
 ## CLI Usage
 
-You can also run the scripts directly from any folder:
+You can also run the scripts directly from any folder. Set `SKILL_DIR` to match where you installed `agent-memory`:
+
+```bash
+# Claude Code (Option B / Option C):
+SKILL_DIR=~/.claude/skills/agent-memory
+
+# OpenCode / Codex / npx skills add (Option A / Option B):
+# SKILL_DIR=~/.agents/skills/agent-memory
+```
 
 ### Record an Event
 
 ```bash
-python3 ~/.claude/skills/agent-memory/scripts/record_event.py \
+python3 "$SKILL_DIR/scripts/record_event.py" \
   --type context_note \
   --tags '["git", "learning"]' \
   --payload '{"subject": "git branches", "content": "Always pull main before cutting a new branch."}'
@@ -118,7 +126,7 @@ python3 ~/.claude/skills/agent-memory/scripts/record_event.py \
 ### Query Events
 
 ```bash
-python3 ~/.claude/skills/agent-memory/scripts/query_events.py \
+python3 "$SKILL_DIR/scripts/query_events.py" \
   --type context_note \
   --tags '["git"]' \
   --limit 10
@@ -127,7 +135,7 @@ python3 ~/.claude/skills/agent-memory/scripts/query_events.py \
 ### Run Read-Only SQL
 
 ```bash
-python3 ~/.claude/skills/agent-memory/scripts/query_database.py \
+python3 "$SKILL_DIR/scripts/query_database.py" \
   --sql "SELECT id, timestamp, type, payload FROM event_log ORDER BY id DESC" \
   --limit 10
 ```
@@ -152,7 +160,7 @@ By default, memory is stored in `~/.db/assistant_memory.db`. To customize paths 
 If you want to pre-create or migrate the database explicitly, run:
 
 ```bash
-python3 ~/.claude/skills/agent-memory/scripts/db_init.py
+python3 "$SKILL_DIR/scripts/db_init.py"
 ```
 
 ---
@@ -167,7 +175,7 @@ Install the optional server dependencies (`fastapi` and `uvicorn`):
 
 ```bash
 pip install fastapi uvicorn
-python3 scripts/api_server.py
+python3 "$SKILL_DIR/scripts/api_server.py"
 ```
 
 By default, the server listens on `127.0.0.1:8741` (configurable via `AGENT_MEMORY_HOST` and `AGENT_MEMORY_PORT`). It exposes `GET /health`, `POST /record`, `POST /query`, and `POST /sql`.
@@ -198,10 +206,10 @@ No extra packages are needed on the client. Set `AGENT_MEMORY_API_URL` or put `"
 
 ```bash
 # Preview backup
-python3 scripts/backup_database.py
+python3 "$SKILL_DIR/scripts/backup_database.py"
 
 # Execute backup
-python3 scripts/backup_database.py --no-dry-run
+python3 "$SKILL_DIR/scripts/backup_database.py" --no-dry-run
 ```
 
 A macOS `launchd` plist template is provided at `com.robaone.agent-memory.backup.plist.example`.
@@ -212,10 +220,10 @@ A macOS `launchd` plist template is provided at `com.robaone.agent-memory.backup
 
 ```bash
 # Preview restore
-python3 scripts/restore_database.py ~/.db/backups/assistant_memory_backup_20260917_120000.db
+python3 "$SKILL_DIR/scripts/restore_database.py" ~/.db/backups/assistant_memory_backup_20260917_120000.db
 
 # Execute restore
-python3 scripts/restore_database.py ~/.db/backups/assistant_memory_backup_20260917_120000.db --no-dry-run
+python3 "$SKILL_DIR/scripts/restore_database.py" ~/.db/backups/assistant_memory_backup_20260917_120000.db --no-dry-run
 ```
 
 ---
@@ -228,17 +236,17 @@ For continuous event ingestion from GCP Pub/Sub or webhook relays, install `requ
 pip install requests
 ```
 
-* **`scripts/pubsub_ingest.py`:** Consumes GCP Pub/Sub or `--mock` streams, optionally structures raw text with a local Ollama model, and routes unprocessable messages to the `unprocessed_events` DLQ table.
-* **`scripts/replay_dlq.py`:** Inspect (`--list`, `--show <ID>`) and replay (`--replay <ID> --no-dry-run`) failed events.
+* **`$SKILL_DIR/scripts/pubsub_ingest.py`:** Consumes GCP Pub/Sub or `--mock` streams, optionally structures raw text with a local Ollama model, and routes unprocessable messages to the `unprocessed_events` DLQ table.
+* **`$SKILL_DIR/scripts/replay_dlq.py`:** Inspect (`--list`, `--show <ID>`) and replay (`--replay <ID> --no-dry-run`) failed events.
 
 ---
 
 ## Running Tests
 
-Install test dependencies and run `pytest`:
+Install dev/test dependencies from your clone directory and run `pytest`:
 
 ```bash
-pip install pytest requests fastapi httpx
+pip install -e ".[dev]"
 pytest
 ```
 

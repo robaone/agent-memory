@@ -1,26 +1,11 @@
 import argparse
 import json
-from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
 from db_init import CONFIG_PATH_ENV_VAR, DEFAULT_CONFIG_PATH, get_connection
 from remote_api import drop_unset, post_json, resolve_api_url
-from schemas import load_schemas, parse_json_array_of_strings, parse_json_object
-
-_TIMESTAMP_FORMATS = ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d")
-
-
-def validate_timestamp(value: str, field_name: str) -> None:
-    for fmt in _TIMESTAMP_FORMATS:
-        try:
-            datetime.strptime(value, fmt)
-            return
-        except ValueError:
-            continue
-    raise ValueError(
-        f"{field_name} must be in 'YYYY-MM-DD HH:MM:SS' or 'YYYY-MM-DD' format, got: '{value}'."
-    )
+from schemas import load_schemas, parse_json_array_of_strings, parse_json_object, validate_timestamp
 
 
 def _escape_like(value: str) -> str:
