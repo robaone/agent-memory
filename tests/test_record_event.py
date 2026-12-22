@@ -1,5 +1,7 @@
 import json
+import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -111,6 +113,60 @@ class RecordEventTests(unittest.TestCase):
             self.assertIsNotNone(row)
             self.assertEqual(row["payload"], "malformed raw text")
             self.assertEqual(row["failure_reason"], "Invalid JSON syntax")
+
+    def test_zero_config_cli_works_from_external_cwd(self):
+        scripts_dir = Path(__file__).resolve().parent.parent / "scripts"
+        fake_home = self.temp_dir / "zero_config_home"
+        external_cwd = self.temp_dir / "workspace"
+        fake_home.mkdir()
+        external_cwd.mkdir()
+
+        env = {k: v for k, v in os.environ.items() if k not in ("MEMORY_DB_CONFIG_PATH", "AGENT_MEMORY_API_URL")}
+        env["HOME"] = str(fake_home)
+
+        query_before = subprocess.run(
+            [sys.executable, str(scripts_dir / "query_events.py")],
+            cwd=external_cwd,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(query_before.returncode, 0, query_before.stderr)
+        self.assertEqual(json.loads(query_before.stdout), {"count": 0, "events": []})
+
+        record = subprocess.run(
+            [
+                sys.executable,
+                str(scripts_dir / "record_event.py"),
+                "--type", "context_note",
+                "--tags", '["setup"]',
+                "--payload", '{"content": "Works with zero config"}',
+            ],
+            cwd=external_cwd,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(record.returncode, 0, record.stderr)
+        self.assertEqual(json.loads(record.stdout), {"status": "ok", "event_id": 1})
+
+        sql_res = subprocess.run(
+            [
+                sys.executable,
+                str(scripts_dir / "query_database.py"),
+                "--sql", "SELECT id, type FROM event_log",
+            ],
+            cwd=external_cwd,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(sql_res.returncode, 0, sql_res.stderr)
+        self.assertEqual(json.loads(sql_res.stdout), {"count": 1, "rows": [{"id": 1, "type": "context_note"}]})
+        self.assertTrue((fake_home / ".db" / "assistant_memory.db").exists())
 
 
 if __name__ == "__main__":

@@ -1,5 +1,16 @@
-requests>=2.28.0
-pytest>=7.0.0
+# Core memory (record_event, query_events, query_database, backup, restore, remote client)
+# uses the Python 3.9+ standard library only and needs no third-party packages.
 
-# Optional: Google Cloud Pub/Sub support for background ingestion
+# Optional: background Pub/Sub + Ollama ingestion (pubsub_ingest.py, replay_dlq.py)
+requests>=2.28.0
+
+# Optional: HTTP API server (api_server.py)
+# fastapi>=0.100.0
+# uvicorn>=0.23.0
+
+# Optional: Google Cloud Pub/Sub transport
 # google-cloud-pubsub>=2.18.0
+
+# Test suite
+pytest>=7.0.0
+# httpx>=0.24.0

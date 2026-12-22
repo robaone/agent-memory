@@ -79,6 +79,20 @@ class QueryDatabaseTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 query_database.query_database(sql=statement, config_path=self.config_path)
 
+    def test_query_database_on_uninitialized_db_returns_empty(self):
+        fresh_dir = self.temp_dir / "fresh"
+        fresh_dir.mkdir()
+        fresh_config = fresh_dir / "memory.json"
+        fresh_config.write_text(
+            json.dumps({"db_path": str(fresh_dir / "fresh.db")}),
+            encoding="utf-8",
+        )
+        result = query_database.query_database(
+            sql="SELECT id, type FROM event_log",
+            config_path=fresh_config,
+        )
+        self.assertEqual(result, {"count": 0, "rows": []})
+
 
 if __name__ == "__main__":
     unittest.main()

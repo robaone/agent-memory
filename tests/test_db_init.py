@@ -1,10 +1,12 @@
 import json
+import os
 import shutil
 import sqlite3
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 # Add scripts directory to import path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
@@ -244,6 +246,47 @@ class DatabaseInitTests(unittest.TestCase):
         payload = json.loads(rows[0]["payload"])
         self.assertEqual(payload["merchant"], "Coffee Shop")
         self.assertEqual(payload["amount"], 42.5)
+
+    def test_default_config_when_default_memory_json_missing(self):
+        fake_home = self.temp_dir / "fake_home"
+        fake_home.mkdir()
+        fake_default_config = fake_home / ".db" / "memory.json"
+        with mock.patch.dict(os.environ, {db_init.CONFIG_PATH_ENV_VAR: ""}):
+            with mock.patch.object(db_init, "DEFAULT_CONFIG_PATH", fake_default_config):
+                with mock.patch("pathlib.Path.home", return_value=fake_home):
+                    config, resolved_path = db_init.load_config()
+
+        self.assertEqual(resolved_path, fake_default_config.resolve())
+        self.assertEqual(Path(config["db_path"]), fake_home / ".db" / "assistant_memory.db")
+        self.assertEqual(config["pragmas"], {"journal_mode": "WAL", "synchronous": "NORMAL"})
+
+    def test_explicit_missing_config_raises_file_not_found(self):
+        missing = self.temp_dir / "missing.json"
+        with self.assertRaises(FileNotFoundError):
+            db_init.load_config(config_path=missing)
+
+    def test_query_guide_path_is_optional(self):
+        minimal_config = self.temp_dir / "minimal.json"
+        minimal_config.write_text(json.dumps({"db_path": str(self.db_path)}), encoding="utf-8")
+        config, _ = db_init.load_config(config_path=minimal_config)
+        self.assertEqual(config["db_path"], str(self.db_path))
+
+    def test_get_connection_read_only_auto_initializes_missing_db(self):
+        fresh_db = self.temp_dir / "nested" / "fresh_memory.db"
+        fresh_config = self.temp_dir / "fresh.json"
+        fresh_config.write_text(json.dumps({"db_path": str(fresh_db)}), encoding="utf-8")
+
+        with db_init.get_connection(read_only=True, config_path=fresh_config) as conn:
+            tables = conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='event_log'"
+            ).fetchall()
+            views = conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='view' AND name='event_log_latest_by_source'"
+            ).fetchall()
+
+        self.assertTrue(fresh_db.exists())
+        self.assertEqual(len(tables), 1)
+        self.assertEqual(len(views), 1)
 
 
 if __name__ == "__main__":

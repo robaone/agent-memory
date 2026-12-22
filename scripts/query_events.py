@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
 from db_init import CONFIG_PATH_ENV_VAR, DEFAULT_CONFIG_PATH, get_connection
+from remote_api import drop_unset, post_json, resolve_api_url
 from schemas import load_schemas, parse_json_array_of_strings, parse_json_object
 
 _TIMESTAMP_FORMATS = ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d")
@@ -195,6 +196,24 @@ def main() -> None:
     args = parse_args()
     tags = parse_json_array_of_strings(args.tags_json, "tags")
     payload_contains = parse_json_object(args.payload_contains_json, "payload_contains")
+    api_url = resolve_api_url(args.config_path)
+    if api_url:
+        result = post_json(
+            api_url,
+            "/query",
+            drop_unset(
+                {
+                    "type": args.event_type,
+                    "tags": tags or None,
+                    "payload_contains": payload_contains or None,
+                    "since": args.since,
+                    "until": args.until,
+                    "limit": args.limit,
+                }
+            ),
+        )
+        print(json.dumps(result, indent=2))
+        return
     result = query_events(
         event_type=args.event_type,
         tags=tags,
