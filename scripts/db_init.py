@@ -5,10 +5,22 @@ import sqlite3
 from pathlib import Path
 from typing import Optional, Tuple, Union
 
-DEFAULT_CONFIG_PATH = Path("~/.db/memory.json").expanduser()
+DEFAULT_CONFIG_PATH = Path("~/.db/memory.json")
 CONFIG_PATH_ENV_VAR = "MEMORY_DB_CONFIG_PATH"
 JOURNAL_MODE_ALLOWED = {"DELETE", "TRUNCATE", "PERSIST", "MEMORY", "WAL", "OFF"}
 SYNCHRONOUS_ALLOWED = {"OFF", "NORMAL", "FULL", "EXTRA", "0", "1", "2", "3"}
+
+
+def default_config() -> dict:
+    default_db_dir = Path.home() / ".db"
+    return {
+        "db_path": str(default_db_dir / "assistant_memory.db"),
+        "backup_dir": str(default_db_dir / "backups"),
+        "pragmas": {
+            "journal_mode": "WAL",
+            "synchronous": "NORMAL",
+        },
+    }
 
 
 def resolve_config_path(config_path: Optional[Union[str, Path]] = None) -> Path:
@@ -23,11 +35,14 @@ def resolve_config_path(config_path: Optional[Union[str, Path]] = None) -> Path:
 
 def load_config(config_path: Optional[Union[str, Path]] = None) -> Tuple[dict, Path]:
     resolved_config_path = resolve_config_path(config_path)
+    explicit_config = config_path is not None or bool((os.getenv(CONFIG_PATH_ENV_VAR) or "").strip())
 
     if not resolved_config_path.exists():
+        if not explicit_config:
+            return default_config(), resolved_config_path
         raise FileNotFoundError(
             f"Missing database config file: {resolved_config_path}. "
-            "Create it with at least {'db_path': '<path-to-db-file>', 'query_guide_path': '<path-to-query-guide>'}."
+            "Create it with at least {'db_path': '<path-to-db-file>'}."
         )
 
     try:
@@ -39,6 +54,11 @@ def load_config(config_path: Optional[Union[str, Path]] = None) -> Tuple[dict, P
         raise ValueError(f"Config in {resolved_config_path} must be a JSON object.")
 
     if "db_path" not in config:
+        if "api_url" in config:
+            raise ValueError(
+                f"Config in {resolved_config_path} is configured for remote mode ('api_url') "
+                "and does not include 'db_path'. Local database commands require 'db_path'."
+            )
         raise ValueError(f"Config in {resolved_config_path} must include 'db_path'.")
 
     if not isinstance(config["db_path"], str) or not config["db_path"].strip():
@@ -46,13 +66,11 @@ def load_config(config_path: Optional[Union[str, Path]] = None) -> Tuple[dict, P
             f"Config key 'db_path' in {resolved_config_path} must be a non-empty string."
         )
 
-    if "query_guide_path" not in config:
-        raise ValueError(f"Config in {resolved_config_path} must include 'query_guide_path'.")
-
-    if not isinstance(config["query_guide_path"], str) or not config["query_guide_path"].strip():
-        raise ValueError(
-            f"Config key 'query_guide_path' in {resolved_config_path} must be a non-empty string."
-        )
+    if "query_guide_path" in config and config["query_guide_path"] is not None:
+        if not isinstance(config["query_guide_path"], str) or not config["query_guide_path"].strip():
+            raise ValueError(
+                f"Config key 'query_guide_path' in {resolved_config_path} must be a non-empty string."
+            )
 
     pragmas = config.get("pragmas", {})
     if pragmas is not None and not isinstance(pragmas, dict):
@@ -88,6 +106,8 @@ def get_connection(
 ) -> sqlite3.Connection:
     config, resolved_config_path = load_config(config_path)
     db_path = resolve_db_path(config, resolved_config_path)
+    if read_only and (not db_path.exists() or db_path.stat().st_size == 0):
+        initialize_database(config_path=config_path, quiet=True)
     uri = f"file:{db_path.absolute()}?mode=ro" if read_only else f"file:{db_path.absolute()}"
     conn = sqlite3.connect(uri, uri=True)
     conn.row_factory = sqlite3.Row
@@ -105,14 +125,17 @@ def get_connection(
     return conn
 
 
-def initialize_database(config_path: Optional[Union[str, Path]] = None) -> None:
+def initialize_database(
+    config_path: Optional[Union[str, Path]] = None, quiet: bool = False
+) -> None:
     config, resolved_config_path = load_config(config_path)
     db_path = resolve_db_path(config, resolved_config_path)
     
     # Ensure parent directory of database exists
     db_path.parent.mkdir(parents=True, exist_ok=True)
     
-    print(f"Initializing database at {db_path.absolute()}...")
+    if not quiet:
+        print(f"Initializing database at {db_path.absolute()}...")
     schema = """
     CREATE TABLE IF NOT EXISTS event_log (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -174,7 +197,8 @@ def initialize_database(config_path: Optional[Union[str, Path]] = None) -> None:
             """
         )
         conn.commit()
-    print("Schema initialized successfully.")
+    if not quiet:
+        print("Schema initialized successfully.")
 
 
 def parse_args() -> argparse.Namespace:

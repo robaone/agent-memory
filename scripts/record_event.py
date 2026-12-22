@@ -5,7 +5,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
 from db_init import CONFIG_PATH_ENV_VAR, DEFAULT_CONFIG_PATH, get_connection, initialize_database
-from schemas import load_schemas, parse_json_array_of_strings, parse_json_object
+from remote_api import drop_unset, post_json, resolve_api_url
+from schemas import load_schemas, parse_json_array_of_strings, parse_json_object, validate_timestamp
 
 
 def validate_value_type(value: Any, expected_type: str, field_name: str) -> None:
@@ -108,10 +109,16 @@ def record_event(
 ) -> int:
     if not isinstance(event_type, str) or not event_type.strip():
         raise ValueError("type must be a non-empty string.")
+    if not isinstance(tags, list) or any(not isinstance(tag, str) or not tag.strip() for tag in tags):
+        raise ValueError("tags must only contain non-empty strings.")
+    if not isinstance(payload, dict):
+        raise ValueError("payload must be a JSON object.")
+    if timestamp is not None:
+        validate_timestamp(timestamp, "timestamp")
 
     validate_standard_payload(event_type, payload)
 
-    initialize_database(config_path=config_path)
+    initialize_database(config_path=config_path, quiet=True)
 
     # Generate the fingerprint from caller-provided fields (do not introduce a non-deterministic
     # timestamp into the hash when the caller omitted one).
@@ -180,7 +187,7 @@ def record_unprocessed_event(
     if not isinstance(failure_reason, str) or not failure_reason.strip():
         raise ValueError("failure_reason must be a non-empty string.")
 
-    initialize_database(config_path=config_path)
+    initialize_database(config_path=config_path, quiet=True)
 
     if timestamp is None:
         from datetime import datetime, timezone
@@ -250,6 +257,24 @@ def main() -> None:
     args = parse_args()
     tags = parse_json_array_of_strings(args.tags_json, "tags")
     payload = parse_json_object(args.payload_json, "payload")
+    api_url = resolve_api_url(args.config_path)
+    if api_url:
+        response = post_json(
+            api_url,
+            "/record",
+            drop_unset(
+                {
+                    "type": args.event_type,
+                    "tags": tags,
+                    "payload": payload,
+                    "source_id": args.source_id,
+                    "fingerprint": args.fingerprint,
+                    "timestamp": args.timestamp,
+                }
+            ),
+        )
+        print(json.dumps({"status": "ok", "event_id": response["id"]}))
+        return
     event_id = record_event(
         event_type=args.event_type,
         tags=tags,

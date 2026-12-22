@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
 from db_init import CONFIG_PATH_ENV_VAR, DEFAULT_CONFIG_PATH, get_connection
+from remote_api import post_json, resolve_api_url
 
 _DISALLOWED_KEYWORDS = {
     "insert",
@@ -221,6 +222,11 @@ def main() -> None:
     params = json.loads(args.params_json)
     if not isinstance(params, list):
         raise ValueError("params must be a JSON array.")
+    api_url = resolve_api_url(args.config_path)
+    if api_url:
+        result = post_json(api_url, "/sql", {"sql": args.sql, "params": params, "limit": args.limit})
+        print(json.dumps(result, indent=2))
+        return
     result = query_database(sql=args.sql, params=params, limit=args.limit, config_path=args.config_path)
     print(json.dumps(result, indent=2))
 

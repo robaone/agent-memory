@@ -17,7 +17,7 @@ def verify_integrity(db_path: Path) -> bool:
     if not db_path.exists():
         return False
     try:
-        uri = f"file:{db_path.resolve()}?mode=ro&immutable=1"
+        uri = f"file:{db_path.absolute()}?mode=ro&immutable=1"
         conn = sqlite3.connect(uri, uri=True)
         try:
             cursor = conn.cursor()
@@ -86,8 +86,7 @@ def restore_database(
             resolved_backup_dir.mkdir(parents=True, exist_ok=True)
             print(f"Creating pre-restore safety backup of active database at: {safety_path}...")
 
-            src_uri = f"file:{db_path.resolve()}?mode=ro"
-            src_conn = sqlite3.connect(src_uri, uri=True)
+            src_conn = sqlite3.connect(str(db_path))
             dest_conn = sqlite3.connect(str(safety_path))
             try:
                 with dest_conn:

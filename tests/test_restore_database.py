@@ -152,6 +152,31 @@ class DatabaseRestoreTests(unittest.TestCase):
                 dry_run=True,
             )
 
+    def test_restore_and_verify_with_symlinked_db_path(self):
+        real_dir = self.temp_dir / "real_storage"
+        real_dir.mkdir()
+        real_db = real_dir / "real_memory.db"
+        shutil.copy2(self.db_path, real_db)
+
+        symlink_db = self.temp_dir / "linked_memory.db"
+        symlink_db.symlink_to(real_db)
+
+        symlink_config = self.temp_dir / "symlink_memory.json"
+        symlink_config.write_text(
+            json.dumps({"db_path": str(symlink_db)}),
+            encoding="utf-8",
+        )
+
+        self.assertTrue(restore_database.verify_integrity(symlink_db))
+        restored = restore_database.restore_database(
+            backup_file_path=self.backup_file,
+            config_path=symlink_config,
+            backup_dir=self.backup_dir,
+            dry_run=False,
+        )
+        self.assertEqual(restored, symlink_db)
+        self.assertTrue(restore_database.verify_integrity(symlink_db))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,7 +1,26 @@
 import json
+from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List
+
+_TIMESTAMP_FORMATS = ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d")
+
+
+def validate_timestamp(value: str, field_name: str) -> None:
+    if not isinstance(value, str):
+        raise ValueError(
+            f"{field_name} must be in 'YYYY-MM-DD HH:MM:SS' or 'YYYY-MM-DD' format."
+        )
+    for fmt in _TIMESTAMP_FORMATS:
+        try:
+            datetime.strptime(value, fmt)
+            return
+        except ValueError:
+            continue
+    raise ValueError(
+        f"{field_name} must be in 'YYYY-MM-DD HH:MM:SS' or 'YYYY-MM-DD' format, got: '{value}'."
+    )
 
 
 def _find_schemas_path() -> Path:

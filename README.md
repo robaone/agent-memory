@@ -4,19 +4,63 @@
 [![CI](https://github.com/robaone/agent-memory/actions/workflows/ci.yml/badge.svg)](https://github.com/robaone/agent-memory/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-A lightweight, local, SQLite-backed persistent domain memory engine for AI coding agents (Claude Code, OpenCode, Cursor, and custom runners).
+A local, SQLite-backed persistent memory skill for AI coding agents (Claude Code, OpenCode, Codex, Cursor, and custom runners).
 
 ---
 
 ## Why Agent Memory?
 
-Most AI agents operate as stateless prediction engines. When a session ends or a context window compacts, history disappears. Standard industry solutions often reach for complex vector databases, remote SaaS memory APIs, or heavy graph databases that introduce network latency, non-deterministic retrieval, and operational overhead.
+Most AI agents start each session from a blank slate. When a session ends or a context window compacts, history disappears. Reaching for vector databases or remote SaaS APIs adds infrastructure, network latency, and lock-in you do not need for everyday agent memory.
 
-**Agent Memory takes a simpler, more durable approach:**
-* **Memory doesn't have to be complicated:** An append-only key-value event log with dynamic search is enough for the vast majority of agent memory tasks.
-* **Deterministic & inspectable:** Uses a standard local SQLite database with indexed metadata columns and JSON payloads. You can inspect your agent's memory with standard SQL tools at any time.
-* **Trivial backups & portability:** Backing up your agent's entire lifetime memory is a single file copy or online backup command.
-* **Zero inbound exposure:** Agents run locally on your machine, interacting with your filesystem and tools without exposing network ports or services to the public internet.
+**Agent Memory keeps things simple and durable:**
+
+* **Zero dependencies for core memory:** Runs on Python 3.9+ standard library (`sqlite3`, `json`, `hashlib`, `urllib`) with no `pip install` needed.
+* **Zero setup required:** On first use, it automatically creates `~/.db/assistant_memory.db` with the full schema.
+* **Deterministic and inspectable:** Stores metadata in indexed SQLite columns and event details in JSON. You can inspect or back up your entire memory as a single file.
+* **Portable across agents:** Works as a standard agent skill (`SKILL.md` + `schemas.json` + `query_guide.md`) and from any working directory.
+
+---
+
+## Install (1 Minute)
+
+Pick whichever method fits your setup:
+
+### Option A: Agent Skills CLI
+
+```bash
+npx skills add robaone/agent-memory
+```
+
+### Option B: Clone directly with `git`
+
+**Claude Code:**
+
+```bash
+git clone https://github.com/robaone/agent-memory.git ~/.claude/skills/agent-memory
+```
+
+**OpenCode / Codex / cross-agent skills directory:**
+
+```bash
+git clone https://github.com/robaone/agent-memory.git ~/.agents/skills/agent-memory
+```
+
+### Option C: Symlink an existing local clone
+
+If you cloned the repository into a projects directory (for example `~/git/agent-memory`):
+
+```bash
+git clone https://github.com/robaone/agent-memory.git ~/git/agent-memory
+mkdir -p ~/.claude/skills
+ln -s ~/git/agent-memory ~/.claude/skills/agent-memory
+```
+
+Once installed, open your agent in any project and ask it to remember or recall something:
+
+* *"Remember that I prefer concise commit messages and unit tests before implementation."*
+* *"What notes or preferences have I saved in agent memory?"*
+
+No config file, no `pip install`, and no manual database initialization step are required.
 
 ---
 
@@ -37,12 +81,12 @@ Most AI agents operate as stateless prediction engines. When a session ends or a
 │  ├─ query_database.py    ──> Read-only SQL / Views     │
 │  ├─ backup_database.py   ──> SQLite online backup      │
 │  ├─ restore_database.py  ──> Verified safety restore   │
-│  └─ replay_dlq.py        ──> Dead-letter queue manager │
+│  └─ remote_api.py        ──> Optional HTTP client      │
 └───────────────┬────────────────────────────────────────┘
                 │
                 ▼
 ┌────────────────────────────────────────────────────────┐
-│             SQLite Database (~/.db/assistant_memory.db) │
+│            SQLite Database (~/.db/assistant_memory.db) │
 │                                                        │
 │  ├─ event_log (Base table: full chronological history) │
 │  ├─ event_log_latest_by_source (Deduplicated view)     │
@@ -52,32 +96,59 @@ Most AI agents operate as stateless prediction engines. When a session ends or a
 
 ### Hybrid JSON Storage Model
 * **Indexed metadata:** `id`, `timestamp`, `type`, `tags`, `fingerprint`, `source_id`.
-* **Flexible payload:** `payload` (JSON text validated against `schemas.json`).
-* **Deterministic idempotency:** SHA-256 fingerprinting prevents duplicate inserts for at-least-once message streams.
-* **Stateful entity projections:** The `event_log_latest_by_source` view automatically exposes the most recent state per external entity (e.g., card ID, ticket key, event ID), while `event_log` preserves the complete immutable history.
+* **Flexible payload:** JSON text validated against `schemas.json`. Built-in types include `context_note`, `journal`, `idea`, `expense`, `health`, `ticket_status`, `action_item`, `blocker`, and `calendar_event` (custom types are also allowed).
+* **Deterministic idempotency:** SHA-256 fingerprinting prevents duplicate inserts for repeated deliveries.
+* **Latest state view:** `event_log_latest_by_source` returns the most recent row per `source_id` while `event_log` preserves the full append-only history.
 
 ---
 
-## Quickstart
+## CLI Usage
 
-### 1. Installation
-
-Clone the repository and install required dependencies:
+You can also run the scripts directly from any folder. Set `SKILL_DIR` to match where you installed `agent-memory`:
 
 ```bash
-git clone https://github.com/robaone/agent-memory.git
-cd agent-memory
-pip install -r requirements.txt
+# Claude Code (Option B / Option C):
+SKILL_DIR=~/.claude/skills/agent-memory
+
+# OpenCode / Codex / npx skills add (Option A / Option B):
+# SKILL_DIR=~/.agents/skills/agent-memory
 ```
 
-### 2. Configuration
+### Record an Event
 
-Create your local runtime configuration file at `~/.db/memory.json`:
+```bash
+python3 "$SKILL_DIR/scripts/record_event.py" \
+  --type context_note \
+  --tags '["git", "learning"]' \
+  --payload '{"subject": "git branches", "content": "Always pull main before cutting a new branch."}'
+```
+
+### Query Events
+
+```bash
+python3 "$SKILL_DIR/scripts/query_events.py" \
+  --type context_note \
+  --tags '["git"]' \
+  --limit 10
+```
+
+### Run Read-Only SQL
+
+```bash
+python3 "$SKILL_DIR/scripts/query_database.py" \
+  --sql "SELECT id, timestamp, type, payload FROM event_log ORDER BY id DESC" \
+  --limit 10
+```
+
+---
+
+## Optional Configuration
+
+By default, memory is stored in `~/.db/assistant_memory.db`. To customize paths or SQLite settings, create `~/.db/memory.json` (or point `MEMORY_DB_CONFIG_PATH` / `--config` to another file):
 
 ```json
 {
   "db_path": "~/.db/assistant_memory.db",
-  "query_guide_path": "query_guide.md",
   "backup_dir": "~/.db/backups/",
   "pragmas": {
     "journal_mode": "WAL",
@@ -86,117 +157,96 @@ Create your local runtime configuration file at `~/.db/memory.json`:
 }
 ```
 
-*Note: You can override the configuration path at any time using the `MEMORY_DB_CONFIG_PATH` environment variable or the `--config` CLI option.*
-
-### 3. Initialize the Database
+If you want to pre-create or migrate the database explicitly, run:
 
 ```bash
-python3 scripts/db_init.py
+python3 "$SKILL_DIR/scripts/db_init.py"
 ```
 
 ---
 
-## CLI & Tool Usage
+## Optional: Remote Memory API (Multi-Machine Access)
 
-### Recording Events
+If you want another machine (such as a laptop or remote sandbox) to read and write to one primary database, you can run the lightweight HTTP API server on the host machine and point remote clients to it.
 
-Append a structured event to memory:
+### 1. Start the API Server on the Host
 
-```bash
-python3 scripts/record_event.py \
-  --type expense \
-  --tags '["food", "coffee"]' \
-  --payload '{"amount": 4.75, "merchant": "Local Cafe", "category": "Food", "currency": "USD"}'
-```
-
-### Querying Events
-
-Retrieve events with structured filtering:
+Install the optional server dependencies (`fastapi` and `uvicorn`):
 
 ```bash
-python3 scripts/query_events.py \
-  --type expense \
-  --tags '["coffee"]' \
-  --payload-contains '{"currency": "USD"}' \
-  --limit 10
+pip install fastapi uvicorn
+python3 "$SKILL_DIR/scripts/api_server.py"
 ```
 
-### Ad-hoc Read-Only SQL Queries
+By default, the server listens on `127.0.0.1:8741` (configurable via `AGENT_MEMORY_HOST` and `AGENT_MEMORY_PORT`). It exposes `GET /health`, `POST /record`, `POST /query`, and `POST /sql`.
 
-Execute arbitrary read-only SQL queries with automatic mutation protection and result limits:
+*Note: `api_server.py` has no built-in authentication. Expose it only over localhost or a private network such as Tailscale (`tailscale serve`).*
 
-```bash
-python3 scripts/query_database.py \
-  --sql "SELECT source_id, type, payload, timestamp FROM event_log_latest_by_source WHERE type = ?" \
-  --params '["ticket_status"]'
+For macOS background startup, a `launchd` template is provided at `com.robaone.agent-memory.api.plist.example`.
+
+### 2. Point Remote Clients to the Host
+
+No extra packages are needed on the client. Set `AGENT_MEMORY_API_URL` or put `"api_url"` in `~/.db/memory.json`:
+
+```json
+{
+  "api_url": "https://your-host.example.ts.net"
+}
 ```
+
+`record_event.py`, `query_events.py`, and `query_database.py` will send calls to the API server using the same CLI arguments and JSON output, bypassing `HTTP_PROXY` / `HTTPS_PROXY` for direct private-network access. Backup, restore, and DLQ tools remain local-only on the host.
 
 ---
 
-## Backups and Recovery
+## Optional: Backups and Recovery
 
 ### Automated Backups
-The backup script performs a safe SQLite online backup (`sqlite3` `.backup()` API) without locking active database readers or writers, and automatically prunes backups older than 7 days:
+
+`backup_database.py` uses SQLite's online `.backup()` API without locking active readers or writers, and prunes backups older than 7 days. All mutation scripts default to dry-run mode:
 
 ```bash
-# Safe preview (dry-run)
-python3 scripts/backup_database.py
+# Preview backup
+python3 "$SKILL_DIR/scripts/backup_database.py"
 
 # Execute backup
-python3 scripts/backup_database.py --no-dry-run
+python3 "$SKILL_DIR/scripts/backup_database.py" --no-dry-run
 ```
 
-For macOS users, a launchd plist template is provided at `com.robaone.agent-memory.backup.plist.example`.
+A macOS `launchd` plist template is provided at `com.robaone.agent-memory.backup.plist.example`.
 
-### Verified Restore Procedure
-The restore script verifies database integrity before applying changes and automatically takes a pre-restore safety snapshot of the active database before replacing it:
+### Verified Restore
+
+`restore_database.py` verifies backup integrity before restoring and takes a pre-restore safety snapshot of the active database:
 
 ```bash
 # Preview restore
-python3 scripts/restore_database.py ~/.db/backups/assistant_memory_backup_20260917_120000.db
+python3 "$SKILL_DIR/scripts/restore_database.py" ~/.db/backups/assistant_memory_backup_20260917_120000.db
 
 # Execute restore
-python3 scripts/restore_database.py ~/.db/backups/assistant_memory_backup_20260917_120000.db --no-dry-run
+python3 "$SKILL_DIR/scripts/restore_database.py" ~/.db/backups/assistant_memory_backup_20260917_120000.db --no-dry-run
 ```
 
 ---
 
-## Background Ingestion & Dead-Letter Queue (DLQ)
+## Optional: Background Ingestion & Dead-Letter Queue (DLQ)
 
-### Streaming Ingestion (`pubsub_ingest.py`)
-For continuous event consumption (e.g. Pub/Sub streaming, webhook relays):
-* Supports GCP Cloud Pub/Sub subscriptions or mock offline test streams.
-* Optional local LLM structuring via Ollama (e.g. `llama3.1:8b`) to normalize unstructured text into schemas.
-* Unprocessable or malformed messages are captured into the dead-letter queue (`unprocessed_events`) table rather than being dropped.
+For continuous event ingestion from GCP Pub/Sub or webhook relays, install `requests` (and optionally `google-cloud-pubsub`):
 
-### DLQ Operator CLI (`replay_dlq.py`)
 ```bash
-# List all events in DLQ
-python3 scripts/replay_dlq.py --list
-
-# Inspect an unprocessable event
-python3 scripts/replay_dlq.py --show 1
-
-# Replay an event after schema updates
-python3 scripts/replay_dlq.py --replay 1 --no-dry-run
+pip install requests
 ```
 
----
-
-## Using as an Agent Skill
-
-To install `agent-memory` into Claude Code, OpenCode, or Cursor:
-
-1. Copy or link this repository to your skills directory (e.g. `~/.claude/skills/agent-memory` or your workspace skills directory).
-2. The agent will read `SKILL.md`, `schemas.json`, and `query_guide.md` to autonomously query, record, and maintain domain memory across sessions.
+* **`$SKILL_DIR/scripts/pubsub_ingest.py`:** Consumes GCP Pub/Sub or `--mock` streams, optionally structures raw text with a local Ollama model, and routes unprocessable messages to the `unprocessed_events` DLQ table.
+* **`$SKILL_DIR/scripts/replay_dlq.py`:** Inspect (`--list`, `--show <ID>`) and replay (`--replay <ID> --no-dry-run`) failed events.
 
 ---
 
 ## Running Tests
 
-Run the test suite using `pytest`:
+Install dev/test dependencies from your clone directory and run `pytest`:
 
 ```bash
+pip install -e ".[dev]"
 pytest
 ```
 

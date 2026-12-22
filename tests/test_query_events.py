@@ -89,6 +89,17 @@ class QueryEventsTests(unittest.TestCase):
         result = query_events.query_events(limit=1, config_path=self.config_path)
         self.assertEqual(result["count"], 1)
 
+    def test_query_events_on_uninitialized_db_returns_empty(self):
+        fresh_dir = self.temp_dir / "fresh"
+        fresh_dir.mkdir()
+        fresh_config = fresh_dir / "memory.json"
+        fresh_config.write_text(
+            json.dumps({"db_path": str(fresh_dir / "fresh.db")}),
+            encoding="utf-8",
+        )
+        result = query_events.query_events(config_path=fresh_config)
+        self.assertEqual(result, {"count": 0, "events": []})
+
 
 if __name__ == "__main__":
     unittest.main()
